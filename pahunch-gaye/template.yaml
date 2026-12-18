@@ -137,7 +137,43 @@ Resources:
             Path: /trips/{tripId}/extend
             Method: POST
 
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+
+  TickFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/
+      Handler: tick.handler.lambda_handler
+      Timeout: 30
+      Environment:
+        Variables:
+          TRIPS_TABLE: !Ref TripsTable
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          SNS_TOPIC_ARN: !Ref AlertsTopic
+          APP_REGION: !Ref AWS::Region
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TripsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource:
+                - !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/*"
+                - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+      Events:
+        EveryMinute:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+
 Outputs:
   ApiBaseUrl:
     Description: HTTP API base URL
     Value: !Sub "https://${PahunchGayeApi}.execute-api.${AWS::Region}.amazonaws.com"
+  AlertsTopicArn:
+    Description: SNS topic ARN for alert notifications
+    Value: !Ref AlertsTopic

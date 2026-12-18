@@ -138,5 +138,12 @@ def sanitize_squad(squad: dict) -> dict:
 
 def sanitize_trip(trip: dict) -> dict:
     """Return a public-safe trip dict without memberId or emergencyContact."""
-    hidden = {"memberId", "emergencyContact", "emergencyConsent"}
+    hidden = {
+        "memberId",
+        "emergencyContact",
+        "emergencyConsent",
+        "snsOutbox1",
+        "snsOutbox2",
+        "snsOutbox3",
+    }
     return {k: v for k, v in trip.items() if k not in hidden}

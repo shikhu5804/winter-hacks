@@ -293,6 +293,8 @@ def _load_store_and_handler(monkeypatch):
     botocore_mod = types.ModuleType("botocore")
     botocore_exc_mod = types.ModuleType("botocore.exceptions")
     botocore_exc_mod.ClientError = FakeClientError
+    botocore_cfg_mod = types.ModuleType("botocore.config")
+    botocore_cfg_mod.Config = lambda **kw: kw
 
     monkeypatch.setitem(sys.modules, "boto3", boto3_mod)
     monkeypatch.setitem(sys.modules, "boto3.dynamodb", dynamodb_mod)
@@ -300,10 +302,18 @@ def _load_store_and_handler(monkeypatch):
     monkeypatch.setitem(sys.modules, "boto3.dynamodb.types", types_mod)
     monkeypatch.setitem(sys.modules, "botocore", botocore_mod)
     monkeypatch.setitem(sys.modules, "botocore.exceptions", botocore_exc_mod)
+    monkeypatch.setitem(sys.modules, "botocore.config", botocore_cfg_mod)
     monkeypatch.setenv("SQUADS_TABLE", "SquadsTable")
     monkeypatch.setenv("TRIPS_TABLE", "TripsTable")
 
-    for mod_name in ("common.store", "api.handler"):
+    for mod_name in (
+        "common",
+        "common.store",
+        "common.ai",
+        "common.alerts",
+        "api.handler",
+        "tick.handler",
+    ):
         sys.modules.pop(mod_name, None)
 
     store_mod = importlib.import_module("common.store")
@@ -421,6 +431,363 @@ def test_concurrent_create_trip_is_blocked_atomically(monkeypatch):
     assert "tripId" in json.loads(first["body"])
     assert second["statusCode"] == 400
     assert json.loads(second["body"]) == {"error": "You already have an active trip"}
+
+
+def test_ai_explain_fallback_and_level_0_guard(monkeypatch):
+    _load_store_and_handler(monkeypatch)
+    ai_mod = importlib.import_module("common.ai")
+
+    facts = {
+        "memberName": "Aman",
+        "mode": "cab",
+        "overdue_min": 14.2,
+        "plannedMinutes": 20,
+        "hour_ist": 23,
+        "nudgeSent": False,
+        "squadAlertSent": False,
+    }
+
+    # Level 0 must never call Bedrock
+    called = []
+    monkeypatch.setattr(
+        ai_mod.boto3,
+        "client",
+        lambda *a, **kw: called.append(True),
+        raising=False,
+    )
+    assert ai_mod.explain(0, facts) == ""
+    assert called == []
+
+    # Empty BEDROCK_MODEL_ID uses deterministic fallback
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "")
+    msg = ai_mod.explain(1, facts)
+    assert "Aman" in msg
+    assert "14 minutes" in msg
+
+    # Bedrock exception falls back cleanly without crashing
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "some-configured-model")
+
+    class FailingBedrock:
+        def converse(self, **kwargs):
+            raise RuntimeError("Bedrock unavailable")
+
+    monkeypatch.setattr(ai_mod.boto3, "client", lambda *a, **kw: FailingBedrock(), raising=False)
+    fallback_msg = ai_mod.explain(2, facts)
+    assert "Aman" in fallback_msg
+    assert "nudge" in fallback_msg
+
+
+def test_alerts_duplicate_protection_demo_suppression_and_consent(monkeypatch):
+    store_mod, _, _ = _load_store_and_handler(monkeypatch)
+    alerts_mod = importlib.import_module("common.alerts")
+
+    sns_calls = []
+    delivered_calls = []
+
+    class FakeSNS:
+        def publish(self, **kwargs):
+            sns_calls.append(kwargs)
+
+    monkeypatch.setattr(alerts_mod, "_get_sns_client", lambda: FakeSNS())
+    monkeypatch.setattr(store_mod, "claim_notification_lease", lambda trip_id, lvl, now: True)
+    monkeypatch.setattr(
+        store_mod,
+        "mark_notification_delivered",
+        lambda trip_id, lvl, now: delivered_calls.append((trip_id, lvl)) or True,
+    )
+
+    # 1. Duplicate invocation protection: atomic_escalate_trip returns False -> no SNS
+    monkeypatch.setenv("SNS_TOPIC_ARN", "arn:aws:sns:ap-southeast-2:123456789012:alerts")
+    monkeypatch.setattr(store_mod, "atomic_escalate_trip", lambda **kw: False)
+    trip = _base_trip(alertLevel=0, emergencyConsent=True, emergencyContact="+919999999999")
+    assert alerts_mod.fire(trip, 1, "Nudge reason", now=1700000000) is False
+    assert sns_calls == []
+    assert delivered_calls == []
+
+    # 2. Demo mode suppresses real SNS and records SUPPRESSED_DEMO outbox state
+    monkeypatch.setattr(store_mod, "atomic_escalate_trip", lambda **kw: True)
+    demo_trip = _base_trip(demo=True, alertLevel=0, emergencyConsent=True)
+    assert alerts_mod.fire(demo_trip, 1, "Demo nudge", now=1700000000) is True
+    assert demo_trip["snsOutbox1"]["status"] == "SUPPRESSED_DEMO"
+    assert sns_calls == []
+
+    # 3. Level 3 with emergencyConsent=False or missing suppresses SNS
+    for consent_trip in (
+        _base_trip(demo=False, alertLevel=2, emergencyConsent=False),
+        _base_trip(demo=False, alertLevel=2),
+    ):
+        assert alerts_mod.fire(consent_trip, 3, "Emergency reason", now=1700000000) is True
+        assert consent_trip["snsOutbox3"]["status"] == "SUPPRESSED_NO_CONSENT"
+        assert sns_calls == []
+
+    # 4. Level 3 with explicit emergencyConsent publishes SNS without exposing phone/email
+    consent_trip = _base_trip(
+        demo=False,
+        alertLevel=2,
+        emergencyConsent=True,
+        emergencyContact="+919999999999",
+    )
+    assert alerts_mod.fire(consent_trip, 3, "Emergency reason", now=1700000000) is True
+    assert len(sns_calls) == 1
+    assert "+919999999999" not in sns_calls[0]["Message"]
+    assert consent_trip["snsOutbox3"]["status"] == "DELIVERED"
+    assert delivered_calls == [("trip-1", 3)]
+
+    # 5. Missing SNS_TOPIC_ARN leaves status PENDING (never silently marked DELIVERED)
+    sns_calls.clear()
+    delivered_calls.clear()
+    monkeypatch.setenv("SNS_TOPIC_ARN", "")
+    no_topic_trip = _base_trip(demo=False, alertLevel=1, emergencyConsent=True)
+    assert alerts_mod.fire(no_topic_trip, 2, "Squad alert", now=1700000000) is True
+    assert no_topic_trip["snsOutbox2"]["status"] == "PENDING"
+    assert sns_calls == []
+    assert delivered_calls == []
+
+
+def test_sns_failure_retries_on_next_tick_and_prevents_duplicate_delivery(monkeypatch):
+    store_mod, _, _ = _load_store_and_handler(monkeypatch)
+    alerts_mod = importlib.import_module("common.alerts")
+    tick_mod = importlib.import_module("tick.handler")
+
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "")
+    monkeypatch.setenv("SNS_TOPIC_ARN", "arn:aws:sns:ap-southeast-2:123456789012:alerts")
+
+    now = _ts(14, 30)
+    trip = _base_trip(
+        tripId="retry-trip",
+        etaAt=now - 25 * 60,
+        plannedMinutes=20,
+        alertLevel=1,
+        nudgeAt=now - 15 * 60,
+        squadAlertAt=None,
+    )
+
+    # Simulate DynamoDB state for atomic_escalate_trip, lease, and delivered transitions
+    def fake_escalate(**kwargs):
+        trip["alertLevel"] = kwargs["new_level"]
+        trip["squadAlertAt"] = kwargs["now"]
+        trip[f"snsOutbox{kwargs['new_level']}"] = dict(kwargs["outbox_entry"])
+        return True
+
+    def fake_claim(trip_id, level, ts, lease_seconds=60):
+        entry = trip.get(f"snsOutbox{level}")
+        if not entry or entry["status"] != "PENDING" or entry["leaseUntil"] > ts:
+            return False
+        entry["leaseUntil"] = ts + lease_seconds
+        return True
+
+    def fake_delivered(trip_id, level, ts):
+        entry = trip.get(f"snsOutbox{level}")
+        if not entry or entry["status"] != "PENDING":
+            return False
+        entry["status"] = "DELIVERED"
+        entry["deliveredAt"] = ts
+        return True
+
+    monkeypatch.setattr(store_mod, "scan_on_the_way_trips", lambda: [trip])
+    monkeypatch.setattr(store_mod, "atomic_escalate_trip", fake_escalate)
+    monkeypatch.setattr(store_mod, "claim_notification_lease", fake_claim)
+    monkeypatch.setattr(store_mod, "mark_notification_delivered", fake_delivered)
+
+    # Tick 1: SNS fails -> level 2 recorded, outbox remains PENDING (not DELIVERED)
+    publish_attempts = []
+
+    class FailingSNS:
+        def publish(self, **kwargs):
+            publish_attempts.append("fail")
+            raise RuntimeError("SNS transient error")
+
+    monkeypatch.setattr(alerts_mod, "_get_sns_client", lambda: FailingSNS())
+    monkeypatch.setattr(tick_mod.time, "time", lambda: now)
+
+    res1 = tick_mod.lambda_handler({}, None)
+    assert res1 == {"checked": 1, "escalated": 1, "retried": 0, "errors": 0}
+    assert trip["alertLevel"] == 2
+    assert trip["snsOutbox2"]["status"] == "PENDING"
+
+    # Concurrent tick within 60s lease -> lease blocks duplicate attempt
+    res_concurrent = tick_mod.lambda_handler({}, None)
+    assert res_concurrent == {"checked": 1, "escalated": 0, "retried": 0, "errors": 0}
+    assert len(publish_attempts) == 1
+
+    # Tick 2 (65s later, lease expired): SNS succeeds -> outbox transitions to DELIVERED
+    class WorkingSNS:
+        def publish(self, **kwargs):
+            publish_attempts.append("ok")
+
+    monkeypatch.setattr(alerts_mod, "_get_sns_client", lambda: WorkingSNS())
+    monkeypatch.setattr(tick_mod.time, "time", lambda: now + 65)
+
+    res2 = tick_mod.lambda_handler({}, None)
+    assert res2 == {"checked": 1, "escalated": 0, "retried": 1, "errors": 0}
+    assert trip["snsOutbox2"]["status"] == "DELIVERED"
+    assert len(publish_attempts) == 2
+
+    # Tick 3: already DELIVERED -> never duplicates SNS
+    res3 = tick_mod.lambda_handler({}, None)
+    assert res3 == {"checked": 1, "escalated": 0, "retried": 0, "errors": 0}
+    assert len(publish_attempts) == 2
+
+
+def test_tick_handler_partial_failure_isolation(monkeypatch):
+    store_mod, _, _ = _load_store_and_handler(monkeypatch)
+    tick_mod = importlib.import_module("tick.handler")
+
+    now = _ts(14, 30)
+    bad_trip = {"tripId": "bad-trip"}  # missing etaAt/plannedMinutes -> raises KeyError
+    good_trip = _base_trip(
+        tripId="good-trip",
+        etaAt=now - 15 * 60,
+        plannedMinutes=20,
+        alertLevel=0,
+        nudgeAt=None,
+    )
+
+    monkeypatch.setattr(store_mod, "scan_on_the_way_trips", lambda: [bad_trip, good_trip])
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "")
+    monkeypatch.setenv("SNS_TOPIC_ARN", "")
+    monkeypatch.setattr(store_mod, "atomic_escalate_trip", lambda **kw: True)
+    monkeypatch.setattr(tick_mod.time, "time", lambda: now)
+
+    summary = tick_mod.lambda_handler({}, None)
+    assert summary == {"checked": 2, "escalated": 1, "retried": 0, "errors": 1}
+
+
+def test_retry_coverage_across_all_alert_levels_and_suppressed_states(monkeypatch):
+    store_mod, _, _ = _load_store_and_handler(monkeypatch)
+    alerts_mod = importlib.import_module("common.alerts")
+    tick_mod = importlib.import_module("tick.handler")
+
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "")
+    monkeypatch.setenv("SNS_TOPIC_ARN", "arn:aws:sns:ap-southeast-2:123456789012:alerts")
+    now = _ts(14, 30)
+
+    sent = []
+
+    class FakeSNS:
+        def publish(self, **kwargs):
+            sent.append(kwargs["Message"])
+
+    monkeypatch.setattr(alerts_mod, "_get_sns_client", lambda: FakeSNS())
+    monkeypatch.setattr(store_mod, "claim_notification_lease", lambda trip_id, lvl, ts: True)
+    monkeypatch.setattr(store_mod, "mark_notification_delivered", lambda trip_id, lvl, ts: True)
+    monkeypatch.setattr(tick_mod.time, "time", lambda: now)
+
+    # Trips at alertLevel 0, 1, 2, 3 (not due for new escalation) with PENDING outbox items
+    t0 = _base_trip(tripId="t0", etaAt=now + 600, alertLevel=0)
+    t0["snsOutbox1"] = {"level": 1, "kind": "NUDGE", "message": "m0", "status": "PENDING", "leaseUntil": 0}
+
+    t1 = _base_trip(tripId="t1", etaAt=now - 600, alertLevel=1, nudgeAt=now - 60)
+    t1["snsOutbox1"] = {"level": 1, "kind": "NUDGE", "message": "m1", "status": "PENDING", "leaseUntil": 0}
+
+    t2 = _base_trip(tripId="t2", etaAt=now - 1200, alertLevel=2, nudgeAt=now - 900, squadAlertAt=now - 60)
+    t2["snsOutbox2"] = {"level": 2, "kind": "SQUAD_ALERT", "message": "m2", "status": "PENDING", "leaseUntil": 0}
+
+    t3 = _base_trip(
+        tripId="t3",
+        etaAt=now - 3000,
+        alertLevel=3,
+        nudgeAt=now - 2400,
+        squadAlertAt=now - 1800,
+        emergencyAt=now - 60,
+        emergencyConsent=True,
+    )
+    t3["snsOutbox3"] = {"level": 3, "kind": "EMERGENCY", "message": "m3", "status": "PENDING", "leaseUntil": 0}
+
+    # Suppressed states must never be delivered
+    t_sup = _base_trip(tripId="t_sup", etaAt=now + 600, alertLevel=3, emergencyConsent=False)
+    t_sup["snsOutbox1"] = {"level": 1, "kind": "NUDGE", "message": "s1", "status": "SUPPRESSED_DEMO", "leaseUntil": 0}
+    t_sup["snsOutbox3"] = {"level": 3, "kind": "EMERGENCY", "message": "s3", "status": "SUPPRESSED_NO_CONSENT", "leaseUntil": 0}
+
+    monkeypatch.setattr(store_mod, "scan_on_the_way_trips", lambda: [t0, t1, t2, t3, t_sup])
+    summary = tick_mod.lambda_handler({}, None)
+
+    assert summary == {"checked": 5, "escalated": 0, "retried": 4, "errors": 0}
+    assert len(sent) == 4
+
+
+def test_level_3_never_delivered_before_pending_level_2(monkeypatch):
+    store_mod, _, _ = _load_store_and_handler(monkeypatch)
+    alerts_mod = importlib.import_module("common.alerts")
+
+    monkeypatch.setenv("SNS_TOPIC_ARN", "arn:aws:sns:ap-southeast-2:123456789012:alerts")
+    now = _ts(14, 30)
+
+    trip = _base_trip(tripId="order-trip", alertLevel=3, emergencyConsent=True)
+    trip["snsOutbox2"] = {"level": 2, "kind": "SQUAD_ALERT", "message": "l2", "status": "PENDING", "leaseUntil": 0}
+    trip["snsOutbox3"] = {"level": 3, "kind": "EMERGENCY", "message": "l3", "status": "PENDING", "leaseUntil": 0}
+
+    published_levels = []
+
+    class FailingLevel2SNS:
+        def publish(self, **kwargs):
+            published_levels.append(kwargs["Message"])
+            if "[SQUAD_ALERT]" in kwargs["Message"]:
+                raise RuntimeError("Transient SNS failure on level 2")
+
+    monkeypatch.setattr(alerts_mod, "_get_sns_client", lambda: FailingLevel2SNS())
+    monkeypatch.setattr(store_mod, "claim_notification_lease", lambda trip_id, lvl, ts: True)
+    monkeypatch.setattr(store_mod, "mark_notification_delivered", lambda trip_id, lvl, ts: True)
+
+    delivered = alerts_mod.deliver_pending(trip, now=now)
+    assert delivered == 0
+    # Level 3 must NOT be attempted while level 2 failed/remains PENDING
+    assert len(published_levels) == 1
+    assert "[SQUAD_ALERT]" in published_levels[0]
+    assert trip["snsOutbox2"]["status"] == "PENDING"
+    assert trip["snsOutbox3"]["status"] == "PENDING"
+
+
+def test_crash_after_sns_publish_retries_at_least_once_after_lease_expiry(monkeypatch):
+    store_mod, _, _ = _load_store_and_handler(monkeypatch)
+    alerts_mod = importlib.import_module("common.alerts")
+
+    monkeypatch.setenv("SNS_TOPIC_ARN", "arn:aws:sns:ap-southeast-2:123456789012:alerts")
+    now = _ts(14, 30)
+
+    trip = _base_trip(tripId="crash-trip", alertLevel=2)
+    trip["snsOutbox2"] = {"level": 2, "kind": "SQUAD_ALERT", "message": "l2", "status": "PENDING", "leaseUntil": 0}
+
+    def fake_claim(trip_id, level, ts, lease_seconds=60):
+        entry = trip[f"snsOutbox{level}"]
+        if entry["status"] != "PENDING" or entry["leaseUntil"] > ts:
+            return False
+        entry["leaseUntil"] = ts + lease_seconds
+        return True
+
+    def fake_delivered(trip_id, level, ts):
+        trip[f"snsOutbox{level}"]["status"] = "DELIVERED"
+        return True
+
+    sns_accepts = []
+
+    class CrashBeforeMarkSNS:
+        def publish(self, **kwargs):
+            sns_accepts.append("accepted")
+            # Simulate Lambda crash right after SNS accepts message, before mark_notification_delivered
+
+    monkeypatch.setattr(alerts_mod, "_get_sns_client", lambda: CrashBeforeMarkSNS())
+    monkeypatch.setattr(store_mod, "claim_notification_lease", fake_claim)
+    monkeypatch.setattr(
+        store_mod,
+        "mark_notification_delivered",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("Simulated crash before mark_delivered")),
+    )
+
+    # First attempt: SNS accepts, then crash prevents marking DELIVERED
+    try:
+        alerts_mod.deliver_pending(trip, now=now)
+    except RuntimeError:
+        pass
+    assert len(sns_accepts) == 1
+    assert trip["snsOutbox2"]["status"] == "PENDING"
+
+    # After 60s lease expires, next tick retries (at-least-once delivery) and marks DELIVERED
+    monkeypatch.setattr(store_mod, "mark_notification_delivered", fake_delivered)
+    assert alerts_mod.deliver_pending(trip, now=now + 61) == 1
+    assert len(sns_accepts) == 2
+    assert trip["snsOutbox2"]["status"] == "DELIVERED"
+
 
 
 

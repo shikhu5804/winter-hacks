@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pahunch Gaye? — Safe Return Check-in</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">🏠</span>
+        <div>
+          <h1>Pahunch Gaye?</h1>
+          <p class="subtitle">Check-in safety for your squad — no GPS, just trust.</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span id="mode-pill" class="pill pill-neutral hidden">Offline UI Preview</span>
+        <button id="leave-squad-btn" type="button" class="btn btn-ghost hidden">Switch Squad</button>
+      </div>
+    </header>
+
+    <div id="config-banner" class="banner banner-warn hidden" role="status">
+      <div>
+        <strong>Backend not connected:</strong>
+        <span id="config-banner-text">Set <code>window.API_BASE_URL</code> in <code>config.js</code> after deploying the backend.</span>
+      </div>
+      <button id="enable-preview-btn" type="button" class="btn btn-secondary btn-sm">Try Offline UI Preview</button>
+    </div>
+
+    <div id="alert-banner" class="banner banner-danger hidden" role="alert">
+      <strong>Squad attention needed:</strong>
+      <span id="alert-banner-text"></span>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- HOME SCREEN -->
+    <main id="home-screen" class="screen">
+      <section class="hero-intro">
+        <h2 class="hero-headline">
+          <span>Your journey home,</span>
+          <span class="serif-accent">watched over.</span>
+        </h2>
+        <p class="hero-sub">Check in with your squad when you leave and when you arrive — no GPS tracking, just mutual peace of mind.</p>
+      </section>
+      <section class="card-grid">
+        <article class="card">
+          <h2>Create a Squad</h2>
+          <p class="muted">Start a group for tonight and share the 6-character code.</p>
+          <form id="create-squad-form" class="stack" novalidate>
+            <label class="field">
+              <span>Squad name</span>
+              <input id="create-squad-name" type="text" maxlength="30" required placeholder="e.g. NYE Indiranagar Crew" />
+            </label>
+            <label class="field">
+              <span>Your name</span>
+              <input id="create-member-name" type="text" maxlength="30" required placeholder="e.g. Aman" />
+            </label>
+            <label class="field">
+              <span>Emergency contact email (optional)</span>
+              <input id="create-emergency-contact" type="text" maxlength="40" placeholder="e.g. parent@example.com" />
+            </label>
+            <label class="checkbox-row">
+              <input id="create-emergency-consent" type="checkbox" />
+              <span>I consent to notifying my emergency contact if I don’t check in.</span>
+            </label>
+            <button id="create-squad-submit" type="submit" class="btn btn-primary">Create Squad</button>
+          </form>
+        </article>
+
+        <article class="card">
+          <h2>Join a Squad</h2>
+          <p class="muted">Got a code from a friend? Join their squad here.</p>
+          <form id="join-squad-form" class="stack" novalidate>
+            <label class="field">
+              <span>Squad code</span>
+              <input id="join-squad-code" type="text" maxlength="6" required placeholder="e.g. A7K9P2" class="code-input" />
+            </label>
+            <label class="field">
+              <span>Your name</span>
+              <input id="join-member-name" type="text" maxlength="30" required placeholder="e.g. Riya" />
+            </label>
+            <label class="field">
+              <span>Emergency contact email (optional)</span>
+              <input id="join-emergency-contact" type="text" maxlength="40" placeholder="e.g. sibling@example.com" />
+            </label>
+            <label class="checkbox-row">
+              <input id="join-emergency-consent" type="checkbox" />
+              <span>I consent to notifying my emergency contact if I don’t check in.</span>
+            </label>
+            <button id="join-squad-submit" type="submit" class="btn btn-secondary">Join Squad</button>
+          </form>
+        </article>
+      </section>
+    </main>
+
+    <!-- SQUAD SCREEN -->
+    <main id="squad-screen" class="screen hidden">
+      <section class="card squad-header-card">
+        <div class="squad-title-row">
+          <div>
+            <p class="eyebrow">Active Squad</p>
+            <h2 id="squad-name-heading">Squad</h2>
+            <p class="muted">Signed in as <strong id="current-member-name"></strong></p>
+          </div>
+          <div class="code-box">
+            <span class="eyebrow">Squad Code</span>
+            <div class="code-actions">
+              <code id="squad-code-display" class="squad-code">------</code>
+              <button id="copy-code-btn" type="button" class="btn btn-secondary btn-sm">Copy</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MY ACTIVE TRIP -->
+      <section id="active-trip-section" class="card active-trip-card hidden">
+        <div id="overdue-prompt" class="overdue-prompt hidden">
+          <span class="overdue-title">Pahunch gaye?</span>
+          <span>Your ETA has passed — let your squad know you’re okay.</span>
+        </div>
+        <div class="active-trip-header">
+          <div>
+            <p class="eyebrow">Your Journey</p>
+            <h3 id="my-trip-summary">On the way</h3>
+          </div>
+          <div id="my-trip-countdown" class="countdown">--:--</div>
+        </div>
+        <div class="trip-action-buttons">
+          <button id="mark-safe-btn" type="button" class="btn btn-safe">I’m Safe ✅</button>
+          <button id="extend-trip-btn" type="button" class="btn btn-secondary">Running late (+10 min)</button>
+        </div>
+      </section>
+
+      <!-- START A JOURNEY / NOT TRAVELLING -->
+      <section id="start-trip-section" class="card">
+        <div class="section-header">
+          <div>
+            <h2>I’m leaving</h2>
+            <p class="muted">Pick how you’re travelling and your ETA. We’ll check in when you’re due.</p>
+          </div>
+          <button id="not-travelling-btn" type="button" class="btn btn-ghost btn-sm">Not travelling tonight</button>
+        </div>
+
+        <form id="start-trip-form" class="stack" novalidate>
+          <div>
+            <span class="field-label">Travel mode</span>
+            <div class="mode-grid" role="group" aria-label="Travel mode">
+              <button type="button" class="mode-btn selected" data-mode="cab">🚕 Cab</button>
+              <button type="button" class="mode-btn" data-mode="auto">🛺 Auto</button>
+              <button type="button" class="mode-btn" data-mode="bike">🏍️ Bike</button>
+              <button type="button" class="mode-btn" data-mode="walk">🚶 Walk</button>
+              <button type="button" class="mode-btn" data-mode="other">🚗 Other</button>
+            </div>
+          </div>
+
+          <div class="eta-row">
+            <label class="field eta-input-field">
+              <span>ETA (minutes)</span>
+              <input id="trip-eta-minutes" type="number" min="1" max="720" value="25" required />
+            </label>
+            <div class="quick-etas" aria-label="Quick ETA presets">
+              <button type="button" class="chip" data-eta="15">15m</button>
+              <button type="button" class="chip" data-eta="30">30m</button>
+              <button type="button" class="chip" data-eta="45">45m</button>
+              <button type="button" class="chip" data-eta="60">60m</button>
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input id="trip-demo-mode" type="checkbox" />
+            <span>Demo mode (fast timers: 1m grace, 1m nudge, 2m squad alert)</span>
+          </label>
+
+          <button id="start-trip-submit" type="submit" class="btn btn-primary">Start Check-in Timer</button>
+        </form>
+      </section>
+
+      <!-- SQUAD MEMBERS -->
+      <section class="card">
+        <div class="section-header">
+          <h2>Squad Members</h2>
+          <span id="squad-progress-text" class="muted">0 members</span>
+        </div>
+        <ul id="members-list" class="members-list"></ul>
+      </section>
+
+      <!-- JOURNEYS & ALERTS -->
+      <section class="card">
+        <div class="section-header">
+          <h2>Journeys &amp; Alerts</h2>
+          <span id="poll-status" class="muted">Syncing…</span>
+        </div>
+        <div id="trips-empty" class="empty-state">No journeys started yet. Tap “I’m leaving” when you head home.</div>
+        <div id="trips-list" class="trips-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- CELEBRATION OVERLAY -->
+  <div id="celebration-overlay" class="celebration-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="celebration-title">
+    <div class="confetti-layer" aria-hidden="true">
+      <span class="confetti c1"></span>
+      <span class="confetti c2"></span>
+      <span class="confetti c3"></span>
+      <span class="confetti c4"></span>
+      <span class="confetti c5"></span>
+      <span class="confetti c6"></span>
+      <span class="confetti c7"></span>
+      <span class="confetti c8"></span>
+    </div>
+    <div class="celebration-card">
+      <div class="celebration-emoji" aria-hidden="true">🎉</div>
+      <h2 id="celebration-title">Everyone got home <span class="serif-accent">safe.</span> Happy New Year 🎉</h2>
+      <p class="muted">Every squad member has confirmed safe arrival or marked not travelling.</p>
+      <button id="dismiss-celebration-btn" type="button" class="btn btn-primary">View Squad</button>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

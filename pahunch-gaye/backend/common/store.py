@@ -376,29 +376,82 @@ def atomic_escalate_trip(
     ts_field: str,
     now: int,
     event: dict,
+    outbox_entry: dict | None = None,
 ) -> bool:
     """Atomically advance a trip's alertLevel if still ON_THE_WAY at expected_alert_level.
 
     Returns True if the transition succeeded, False if another execution already updated it.
     """
+    update_expr = (
+        f"SET alertLevel = :new_level, {ts_field} = :now, "
+        "events = list_append(if_not_exists(events, :empty), :new_event)"
+    )
+    expr_values = {
+        ":new_level": new_level,
+        ":now": now,
+        ":empty": [],
+        ":new_event": [event],
+        ":on_way": "ON_THE_WAY",
+        ":expected": expected_alert_level,
+    }
+    if outbox_entry is not None:
+        update_expr += f", snsOutbox{new_level} = :outbox"
+        expr_values[":outbox"] = outbox_entry
+
     try:
         _trips_table().update_item(
             Key={"tripId": trip_id},
-            UpdateExpression=(
-                f"SET alertLevel = :new_level, {ts_field} = :now, "
-                "events = list_append(if_not_exists(events, :empty), :new_event)"
-            ),
+            UpdateExpression=update_expr,
             ConditionExpression=(
                 "attribute_exists(tripId) AND #st = :on_way AND alertLevel = :expected"
             ),
             ExpressionAttributeNames={"#st": "status"},
+            ExpressionAttributeValues=expr_values,
+        )
+        return True
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
+def claim_notification_lease(trip_id: str, level: int, now: int, lease_seconds: int = 60) -> bool:
+    """Atomically claim a short-lived delivery lease for a PENDING outbox notification."""
+    field = f"snsOutbox{level}"
+    try:
+        _trips_table().update_item(
+            Key={"tripId": trip_id},
+            UpdateExpression=f"SET {field}.leaseUntil = :lease_until",
+            ConditionExpression=(
+                f"attribute_exists(tripId) AND {field}.#st = :pending AND {field}.leaseUntil <= :now"
+            ),
+            ExpressionAttributeNames={"#st": "status"},
             ExpressionAttributeValues={
-                ":new_level": new_level,
+                ":lease_until": now + lease_seconds,
+                ":pending": "PENDING",
                 ":now": now,
-                ":empty": [],
-                ":new_event": [event],
-                ":on_way": "ON_THE_WAY",
-                ":expected": expected_alert_level,
+            },
+        )
+        return True
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return False
+        raise
+
+
+def mark_notification_delivered(trip_id: str, level: int, now: int) -> bool:
+    """Mark a PENDING outbox notification as DELIVERED after SNS confirms success."""
+    field = f"snsOutbox{level}"
+    try:
+        _trips_table().update_item(
+            Key={"tripId": trip_id},
+            UpdateExpression=f"SET {field}.#st = :delivered, {field}.deliveredAt = :now",
+            ConditionExpression=f"attribute_exists(tripId) AND {field}.#st = :pending",
+            ExpressionAttributeNames={"#st": "status"},
+            ExpressionAttributeValues={
+                ":delivered": "DELIVERED",
+                ":pending": "PENDING",
+                ":now": now,
             },
         )
         return True
