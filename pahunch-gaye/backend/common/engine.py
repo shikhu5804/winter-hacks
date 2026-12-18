@@ -93,3 +93,50 @@ def decide(trip: dict, now: int | float) -> dict:
         return {"level": 3, "facts": facts}
 
     return {"level": 0, "facts": facts}
+
+
+def compute_all_safe(members: list[dict], trips: list[dict]) -> bool:
+    """Return True only when every squad member is SAFE or explicitly NOT_TRAVELLING,
+    and no unresolved ON_THE_WAY trip exists.
+    """
+    if not members:
+        return False
+
+    if any(t.get("status") == "ON_THE_WAY" for t in trips):
+        return False
+
+    safe_member_ids = {
+        t.get("memberId") for t in trips if t.get("status") == "SAFE" and t.get("memberId")
+    }
+
+    for member in members:
+        mid = member.get("memberId")
+        if mid in safe_member_ids:
+            continue
+        if member.get("notTravelling") is True:
+            continue
+        return False
+
+    return True
+
+
+def sanitize_squad(squad: dict) -> dict:
+    """Return a public-safe squad dict without memberId or emergencyContact."""
+    return {
+        "squadCode": squad["squadCode"],
+        "squadName": squad["squadName"],
+        "createdAt": squad["createdAt"],
+        "members": [
+            {
+                "name": m["name"],
+                "notTravelling": bool(m.get("notTravelling", False)),
+            }
+            for m in squad.get("members", [])
+        ],
+    }
+
+
+def sanitize_trip(trip: dict) -> dict:
+    """Return a public-safe trip dict without memberId or emergencyContact."""
+    hidden = {"memberId", "emergencyContact", "emergencyConsent"}
+    return {k: v for k, v in trip.items() if k not in hidden}

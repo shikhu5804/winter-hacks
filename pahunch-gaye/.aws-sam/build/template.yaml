@@ -1,0 +1,154 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Pahunch Gaye? - Safe-return check-in app for friend groups
+Parameters:
+  BedrockModelId:
+    Type: String
+    Default: ''
+    Description: Amazon Bedrock model ID for alert explanations (empty disables AI
+      and uses deterministic fallback)
+Globals:
+  Function:
+    Runtime: python3.12
+    MemorySize: 256
+    Architectures:
+    - arm64
+Resources:
+  SquadsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+      - AttributeName: squadCode
+        AttributeType: S
+      KeySchema:
+      - AttributeName: squadCode
+        KeyType: HASH
+  TripsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+      - AttributeName: tripId
+        AttributeType: S
+      - AttributeName: squadCode
+        AttributeType: S
+      - AttributeName: createdAt
+        AttributeType: N
+      KeySchema:
+      - AttributeName: tripId
+        KeyType: HASH
+      GlobalSecondaryIndexes:
+      - IndexName: bySquad
+        KeySchema:
+        - AttributeName: squadCode
+          KeyType: HASH
+        - AttributeName: createdAt
+          KeyType: RANGE
+        Projection:
+          ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+  PahunchGayeApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+        - '*'
+        AllowMethods:
+        - GET
+        - POST
+        - OPTIONS
+        AllowHeaders:
+        - Content-Type
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ApiFunction
+      Handler: api.handler.lambda_handler
+      Timeout: 15
+      Environment:
+        Variables:
+          SQUADS_TABLE:
+            Ref: SquadsTable
+          TRIPS_TABLE:
+            Ref: TripsTable
+          BEDROCK_MODEL_ID:
+            Ref: BedrockModelId
+          APP_REGION:
+            Ref: AWS::Region
+      Policies:
+      - DynamoDBCrudPolicy:
+          TableName:
+            Ref: SquadsTable
+      - DynamoDBCrudPolicy:
+          TableName:
+            Ref: TripsTable
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: PahunchGayeApi
+            Path: /health
+            Method: GET
+        CreateSquad:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: PahunchGayeApi
+            Path: /squads
+            Method: POST
+        JoinSquad:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: PahunchGayeApi
+            Path: /squads/{code}/join
+            Method: POST
+        GetSquad:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: PahunchGayeApi
+            Path: /squads/{code}
+            Method: GET
+        NotTravelling:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: PahunchGayeApi
+            Path: /squads/{code}/not-travelling
+            Method: POST
+        CreateTrip:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: PahunchGayeApi
+            Path: /squads/{code}/trips
+            Method: POST
+        MarkSafe:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: PahunchGayeApi
+            Path: /trips/{tripId}/safe
+            Method: POST
+        ExtendTrip:
+          Type: HttpApi
+          Properties:
+            ApiId:
+              Ref: PahunchGayeApi
+            Path: /trips/{tripId}/extend
+            Method: POST
+    Metadata:
+      SamResourceId: ApiFunction
+Outputs:
+  ApiBaseUrl:
+    Description: HTTP API base URL
+    Value:
+      Fn::Sub: https://${PahunchGayeApi}.execute-api.${AWS::Region}.amazonaws.com
