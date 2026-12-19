@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pahunch Gaye? — Safe Return Check-in</title>
+  <title>Pahunch Gaye? · Safe Return Check-in</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0d12'/%3E%3Cpath d='M32 14L14 29h6v19h24V29h6L32 14z' fill='%23ff5722'/%3E%3Ccircle cx='32' cy='36' r='4.5' fill='%23ffffff'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@500;600&family=Geist:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=10" />
 </head>
 <body>
   <div id="snow-layer" class="snow-layer" aria-hidden="true"></div>
@@ -18,11 +18,12 @@
         <span class="brand-mark" aria-hidden="true">🏠</span>
         <div>
           <h1>Pahunch <span class="brand-serif">Gaye?</span></h1>
-          <p class="subtitle">Check-in safety for your squad — no GPS, just trust.</p>
+          <p class="subtitle">Check-in safety for your squad. No GPS, just trust.</p>
         </div>
       </div>
       <div class="top-actions">
         <span id="mode-pill" class="pill pill-neutral hidden">Offline UI Preview</span>
+        <button id="theme-toggle-btn" type="button" class="btn btn-ghost btn-sm" aria-label="Toggle light or dark theme">☀️ Light</button>
         <button id="leave-squad-btn" type="button" class="btn btn-ghost hidden">Switch Squad</button>
       </div>
     </header>
@@ -40,7 +41,10 @@
       <span id="alert-banner-text"></span>
     </div>
 
-    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite">
+      <span id="toast-text"></span>
+      <button id="toast-close-btn" type="button" class="toast-close" aria-label="Dismiss notification">&times;</button>
+    </div>
 
     <!-- HOME SCREEN -->
     <main id="home-screen" class="screen">
@@ -171,7 +175,7 @@
           <section id="active-trip-section" class="card active-trip-card hidden">
             <div id="overdue-prompt" class="overdue-prompt hidden">
               <span class="overdue-title">Pahunch gaye?</span>
-              <span>Your ETA has passed — let your squad know you’re okay.</span>
+              <span>Your ETA has passed. Let your squad know you’re okay.</span>
             </div>
             <div class="active-trip-header">
               <div>
@@ -229,6 +233,12 @@
               <button id="start-trip-submit" type="submit" class="btn btn-primary">Start Check-in Timer</button>
             </form>
           </section>
+
+          <div class="squad-photo-frame" aria-hidden="true">
+            <img src="squad-ride.jpg" alt="" class="squad-photo" />
+            <div class="hero-photo-vignette"></div>
+            <span class="hero-photo-caption">Late-night ride · Checked in</span>
+          </div>
         </div>
 
         <div class="squad-col">
@@ -275,7 +285,7 @@
     </div>
   </div>
 
-  <script src="config.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="config.js?v=10"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

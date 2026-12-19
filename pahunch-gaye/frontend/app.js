@@ -54,12 +54,15 @@
   // --- DOM references ---
   const el = {
     modePill: document.getElementById("mode-pill"),
+    themeToggleBtn: document.getElementById("theme-toggle-btn"),
     leaveSquadBtn: document.getElementById("leave-squad-btn"),
     configBanner: document.getElementById("config-banner"),
     enablePreviewBtn: document.getElementById("enable-preview-btn"),
     alertBanner: document.getElementById("alert-banner"),
     alertBannerText: document.getElementById("alert-banner-text"),
     toast: document.getElementById("toast"),
+    toastText: document.getElementById("toast-text"),
+    toastCloseBtn: document.getElementById("toast-close-btn"),
     homeScreen: document.getElementById("home-screen"),
     squadScreen: document.getElementById("squad-screen"),
     createSquadForm: document.getElementById("create-squad-form"),
@@ -112,13 +115,26 @@
     return Boolean(url && url !== "PASTE_API_URL_HERE" && /^https?:\/\//i.test(url));
   }
 
+  let toastTimer = null;
+
   function showToast(message, kind = "error") {
-    el.toast.textContent = message;
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    el.toastText.textContent = message;
     el.toast.className = `toast ${kind === "success" ? "toast-success" : "toast-error"}`;
     el.toast.classList.remove("hidden");
+    if (kind === "success") {
+      toastTimer = setTimeout(hideToast, 4000);
+    }
   }
 
   function hideToast() {
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
     el.toast.classList.add("hidden");
   }
 
@@ -817,8 +833,44 @@
     layer.appendChild(fragment);
   }
 
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    if (el.themeToggleBtn) {
+      el.themeToggleBtn.textContent = theme === "light" ? "🌙 Dark" : "☀️ Light";
+    }
+  }
+
+  function initTheme() {
+    const saved = lsGet("pg_theme");
+    const preferred =
+      saved === "light" || saved === "dark"
+        ? saved
+        : window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
+          ? "light"
+          : "dark";
+    applyTheme(preferred);
+
+    if (el.themeToggleBtn) {
+      el.themeToggleBtn.addEventListener("click", () => {
+        const current = document.documentElement.getAttribute("data-theme") || "dark";
+        const next = current === "dark" ? "light" : "dark";
+        applyTheme(next);
+        try {
+          window.localStorage.setItem("pg_theme", next);
+        } catch {
+          // Ignore storage errors.
+        }
+      });
+    }
+  }
+
+  if (el.toastCloseBtn) {
+    el.toastCloseBtn.addEventListener("click", hideToast);
+  }
+
   // --- Boot ---
   function init() {
+    initTheme();
     initSnowfall();
     if (!isApiConfigured()) {
       el.configBanner.classList.remove("hidden");

@@ -25,15 +25,57 @@
   --danger-text: #fecaca;
   --accent-coral: #ff5722;
   --ice-accent: #bae6fd;
-  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-serif: "Instrument Serif", Georgia, serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
   --radius: 18px;
 }
 
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f4ef;
+  --surface: rgba(255, 255, 255, 0.88);
+  --surface-solid: #ffffff;
+  --surface-alt: #f1eee7;
+  --border: rgba(20, 20, 23, 0.1);
+  --border-strong: rgba(20, 20, 23, 0.2);
+  --text: #141417;
+  --muted: #5c5952;
+  --primary: #ea4818;
+  --primary-hover: #cf3b10;
+  --safe: #15803d;
+  --safe-hover: #166534;
+  --safe-bg: #dcfce7;
+  --safe-text: #14532d;
+  --warn-bg: #fef3c7;
+  --warn-border: #f59e0b;
+  --warn-text: #78350f;
+  --alert2-bg: #ffedd5;
+  --alert2-border: #f97316;
+  --alert2-text: #7c2d12;
+  --danger-bg: #fee2e2;
+  --danger-border: #ef4444;
+  --danger-text: #7f1d1d;
+  --accent-coral: #ea4818;
+  --ice-accent: #0284c7;
+  --shadow: 0 8px 28px rgba(20, 20, 23, 0.06);
+}
+
+:root[data-theme="light"] body {
+  background:
+    radial-gradient(960px 440px at 50% -12%, rgba(234, 72, 24, 0.07), transparent 62%),
+    radial-gradient(820px 520px at 12% 18%, rgba(2, 132, 199, 0.07), transparent 65%),
+    var(--bg);
+}
+
+:root[data-theme="light"] .snowflake {
+  color: #64748b;
+  text-shadow: 0 0 8px rgba(148, 163, 184, 0.35);
+}
+
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme="dark"]) {
     color-scheme: light;
     --bg: #f6f4ef;
     --surface: rgba(255, 255, 255, 0.88);
@@ -635,13 +677,56 @@ input:focus {
 }
 
 .toast {
-  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
   border-radius: 12px;
   margin-bottom: 16px;
   font-size: 0.9rem;
   font-weight: 500;
   border: 1px solid var(--border);
   background: var(--surface);
+}
+
+.toast-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.8;
+}
+
+.toast-close:hover {
+  opacity: 1;
+  background: rgba(128, 128, 128, 0.16);
+}
+
+.squad-photo-frame {
+  position: relative;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  height: 165px;
+}
+
+.squad-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 48%;
+  display: block;
 }
 
 .toast-error {
