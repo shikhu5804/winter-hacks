@@ -26,6 +26,23 @@ flowchart LR
 
 ---
 
+## AWS Services Used
+
+| AWS Service | Resource / Purpose in Pahunch Gaye? |
+|---|---|
+| **Amazon API Gateway (HTTP API)** | `PahunchGayeApi` — Serves JSON REST endpoints (`/health`, `/squads`, `/trips`, etc.) with CORS and route throttling (`20` burst / `10` RPS). |
+| **AWS Lambda (Python 3.12, arm64)** | `ApiFunction` (API router) and `TickFunction` (1-minute scheduled escalation worker). |
+| **Amazon DynamoDB (On-Demand)** | `SquadsTable` (squads, members, emergency phone & consent) and `TripsTable` (journeys, `bySquad` GSI, 7-day TTL, atomic escalation & outbox locks). |
+| **Amazon EventBridge** | `TickFunctionEveryMinute` schedule (`rate(1 minute)`) triggering `TickFunction`. |
+| **Amazon SNS** | `AlertsTopic` for optional alert notifications (suppressed in demo mode; emergency contact phone alerts currently use a simulated SMS sink). |
+| **Amazon Bedrock (`bedrock-runtime`)** | Optional Converse API integration via `BEDROCK_MODEL_ID` for plain-language alert explanations, with deterministic fallback when unset or unavailable. |
+| **AWS SAM & AWS CloudFormation** | Infrastructure as Code (`template.yaml`) and stack provisioning in `ap-southeast-2`. |
+| **Amazon S3** | Managed SAM deployment artifact bucket (`sam deploy --resolve-s3`). |
+| **Amazon CloudWatch Logs** | Execution logs for `ApiFunction`, `TickFunction`, and masked `[SIMULATED_SMS_SINK]` delivery records. |
+| **AWS IAM** | Least-privilege execution roles (`ApiFunctionRole`, `TickFunctionRole`) for DynamoDB, SNS, and Bedrock. |
+
+---
+
 ## Escalation Rules
 
 All decisions are made deterministically by `backend/common/engine.py`. Amazon Bedrock **never** chooses or modifies the alert level; it only writes a short explanation after a new level (`1`, `2`, or `3`) is triggered.
