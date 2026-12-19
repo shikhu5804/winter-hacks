@@ -493,7 +493,7 @@ def test_alerts_duplicate_protection_demo_suppression_and_consent(monkeypatch):
     monkeypatch.setattr(
         store_mod,
         "mark_notification_delivered",
-        lambda trip_id, lvl, now: delivered_calls.append((trip_id, lvl)) or True,
+        lambda trip_id, lvl, now, **kw: delivered_calls.append((trip_id, lvl)) or True,
     )
 
     # 1. Duplicate invocation protection: atomic_escalate_trip returns False -> no SNS
@@ -576,7 +576,7 @@ def test_sns_failure_retries_on_next_tick_and_prevents_duplicate_delivery(monkey
         entry["leaseUntil"] = ts + lease_seconds
         return True
 
-    def fake_delivered(trip_id, level, ts):
+    def fake_delivered(trip_id, level, ts, **kw):
         entry = trip.get(f"snsOutbox{level}")
         if not entry or entry["status"] != "PENDING":
             return False
@@ -670,7 +670,7 @@ def test_retry_coverage_across_all_alert_levels_and_suppressed_states(monkeypatc
 
     monkeypatch.setattr(alerts_mod, "_get_sns_client", lambda: FakeSNS())
     monkeypatch.setattr(store_mod, "claim_notification_lease", lambda trip_id, lvl, ts: True)
-    monkeypatch.setattr(store_mod, "mark_notification_delivered", lambda trip_id, lvl, ts: True)
+    monkeypatch.setattr(store_mod, "mark_notification_delivered", lambda trip_id, lvl, ts, **kw: True)
     monkeypatch.setattr(tick_mod.time, "time", lambda: now)
 
     # Trips at alertLevel 0, 1, 2, 3 (not due for new escalation) with PENDING outbox items
@@ -691,6 +691,7 @@ def test_retry_coverage_across_all_alert_levels_and_suppressed_states(monkeypatc
         squadAlertAt=now - 1800,
         emergencyAt=now - 60,
         emergencyConsent=True,
+        emergencyContact="+919876543210",
     )
     t3["snsOutbox3"] = {"level": 3, "kind": "EMERGENCY", "message": "m3", "status": "PENDING", "leaseUntil": 0}
 
@@ -727,7 +728,7 @@ def test_level_3_never_delivered_before_pending_level_2(monkeypatch):
 
     monkeypatch.setattr(alerts_mod, "_get_sns_client", lambda: FailingLevel2SNS())
     monkeypatch.setattr(store_mod, "claim_notification_lease", lambda trip_id, lvl, ts: True)
-    monkeypatch.setattr(store_mod, "mark_notification_delivered", lambda trip_id, lvl, ts: True)
+    monkeypatch.setattr(store_mod, "mark_notification_delivered", lambda trip_id, lvl, ts, **kw: True)
 
     delivered = alerts_mod.deliver_pending(trip, now=now)
     assert delivered == 0
@@ -755,7 +756,7 @@ def test_crash_after_sns_publish_retries_at_least_once_after_lease_expiry(monkey
         entry["leaseUntil"] = ts + lease_seconds
         return True
 
-    def fake_delivered(trip_id, level, ts):
+    def fake_delivered(trip_id, level, ts, **kw):
         trip[f"snsOutbox{level}"]["status"] = "DELIVERED"
         return True
 
@@ -787,6 +788,155 @@ def test_crash_after_sns_publish_retries_at_least_once_after_lease_expiry(monkey
     assert alerts_mod.deliver_pending(trip, now=now + 61) == 1
     assert len(sns_accepts) == 2
     assert trip["snsOutbox2"]["status"] == "DELIVERED"
+
+
+def test_emergency_phone_validation_and_privacy(monkeypatch):
+    store_mod, handler_mod, _ = _load_store_and_handler(monkeypatch)
+
+    saved_squads = {}
+
+    def fake_create_squad(squad_name, name, contact, consent):
+        saved_squads["ABC234"] = {
+            "squadCode": "ABC234",
+            "squadName": squad_name,
+            "createdAt": 1700000000,
+            "members": [
+                {
+                    "memberId": "m1",
+                    "name": name,
+                    "emergencyContact": contact,
+                    "emergencyConsent": consent,
+                    "notTravelling": False,
+                }
+            ],
+        }
+        return {"squadCode": "ABC234", "memberId": "m1"}
+
+    monkeypatch.setattr(store_mod, "create_squad", fake_create_squad)
+    monkeypatch.setattr(store_mod, "get_squad", lambda code: saved_squads.get(code))
+    monkeypatch.setattr(store_mod, "get_trips_by_squad", lambda code, limit=100: [])
+
+    # Invalid phone numbers are rejected with 400
+    for bad_contact in ("9876543210", "parent@example.com", "+91123", "+0123456789"):
+        resp = handler_mod.lambda_handler(
+            {
+                "routeKey": "POST /squads",
+                "body": json.dumps(
+                    {
+                        "squadName": "NYE Crew",
+                        "name": "Aman",
+                        "emergencyContact": bad_contact,
+                        "emergencyConsent": True,
+                    }
+                ),
+            },
+            None,
+        )
+        assert resp["statusCode"] == 400
+
+    # Valid formatted phone number is normalized and never leaked by GET /squads/{code}
+    ok_resp = handler_mod.lambda_handler(
+        {
+            "routeKey": "POST /squads",
+            "body": json.dumps(
+                {
+                    "squadName": "NYE Crew",
+                    "name": "Aman",
+                    "emergencyContact": "+91 98765-43210",
+                    "emergencyConsent": True,
+                }
+            ),
+        },
+        None,
+    )
+    assert ok_resp["statusCode"] == 200
+    assert saved_squads["ABC234"]["members"][0]["emergencyContact"] == "+919876543210"
+
+    get_resp = handler_mod.lambda_handler(
+        {"routeKey": "GET /squads/{code}", "pathParameters": {"code": "ABC234"}},
+        None,
+    )
+    assert get_resp["statusCode"] == 200
+    assert "+919876543210" not in get_resp["body"]
+    assert "9876543210" not in get_resp["body"]
+    assert "m1" not in get_resp["body"]
+
+
+def test_emergency_simulated_sms_sink_consent_missing_phone_and_duplicate_suppression(
+    monkeypatch, caplog
+):
+    store_mod, _, _ = _load_store_and_handler(monkeypatch)
+    alerts_mod = importlib.import_module("common.alerts")
+
+    monkeypatch.setenv("SNS_TOPIC_ARN", "")
+    monkeypatch.setattr(store_mod, "atomic_escalate_trip", lambda **kw: True)
+    monkeypatch.setattr(store_mod, "claim_notification_lease", lambda trip_id, lvl, ts: True)
+    monkeypatch.setattr(store_mod, "mark_notification_delivered", lambda trip_id, lvl, ts, **kw: True)
+
+    sim_calls = []
+    orig_sim = alerts_mod.simulate_emergency_sms
+
+    def spy_sim(trip, message, ts):
+        res = orig_sim(trip, message, ts)
+        sim_calls.append((message, res))
+        return res
+
+    monkeypatch.setattr(alerts_mod, "simulate_emergency_sms", spy_sim)
+
+    # 1. Missing phone number even with consent -> SUPPRESSED_NO_CONTACT, no simulated SMS
+    no_phone = _base_trip(
+        tripId="t-no-phone",
+        squadName="Winter Crew",
+        alertLevel=2,
+        emergencyConsent=True,
+        emergencyContact="",
+    )
+    assert alerts_mod.fire(no_phone, 3, "Past ETA", now=1700000000) is True
+    assert no_phone["snsOutbox3"]["status"] == "SUPPRESSED_NO_CONTACT"
+    assert no_phone["emergencyNotificationStatus"] == "SUPPRESSED_NO_CONTACT"
+    assert sim_calls == []
+
+    # 2. Missing consent with phone number -> SUPPRESSED_NO_CONSENT, no simulated SMS
+    no_consent = _base_trip(
+        tripId="t-no-consent",
+        squadName="Winter Crew",
+        alertLevel=2,
+        emergencyConsent=False,
+        emergencyContact="+919876543210",
+    )
+    assert alerts_mod.fire(no_consent, 3, "Past ETA", now=1700000000) is True
+    assert no_consent["snsOutbox3"]["status"] == "SUPPRESSED_NO_CONSENT"
+    assert sim_calls == []
+
+    # 3. Valid consent + phone number -> simulated SMS sink fires ONCE with squadName & traveller name
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        valid = _base_trip(
+            tripId="t-valid",
+            squadName="Winter Crew",
+            memberName="Aman",
+            alertLevel=2,
+            emergencyConsent=True,
+            emergencyContact="+919876543210",
+        )
+        assert alerts_mod.fire(valid, 3, "Aman is 45 minutes past ETA.", now=1700000000) is True
+        assert valid["snsOutbox3"]["status"] == "DELIVERED"
+        assert valid["snsOutbox3"]["deliveryChannel"] == "SIMULATED_SMS"
+        assert valid["snsOutbox3"]["simulated"] is True
+        assert valid["emergencyNotificationStatus"] == "SIMULATED_DELIVERED"
+        assert len(sim_calls) == 1
+        msg = sim_calls[0][0]
+        assert "Aman" in msg
+        assert "Winter Crew" in msg
+        assert "Please check on Aman" in msg
+        # Full phone number must never appear in logs
+        assert "+919876543210" not in caplog.text
+        assert "****3210" in caplog.text
+
+        # Duplicate deliver_pending or fire must not send a second simulated SMS
+        assert alerts_mod.deliver_pending(valid, now=1700000100) == 0
+        assert alerts_mod.fire(valid, 3, "Duplicate", now=1700000100) is False
+        assert len(sim_calls) == 1
 
 
 

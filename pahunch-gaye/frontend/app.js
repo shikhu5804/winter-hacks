@@ -65,12 +65,14 @@
     createSquadForm: document.getElementById("create-squad-form"),
     createSquadName: document.getElementById("create-squad-name"),
     createMemberName: document.getElementById("create-member-name"),
+    createCountryCode: document.getElementById("create-country-code"),
     createEmergencyContact: document.getElementById("create-emergency-contact"),
     createEmergencyConsent: document.getElementById("create-emergency-consent"),
     createSquadSubmit: document.getElementById("create-squad-submit"),
     joinSquadForm: document.getElementById("join-squad-form"),
     joinSquadCode: document.getElementById("join-squad-code"),
     joinMemberName: document.getElementById("join-member-name"),
+    joinCountryCode: document.getElementById("join-country-code"),
     joinEmergencyContact: document.getElementById("join-emergency-contact"),
     joinEmergencyConsent: document.getElementById("join-emergency-consent"),
     joinSquadSubmit: document.getElementById("join-squad-submit"),
@@ -273,6 +275,30 @@
     throw new Error("Unsupported preview route");
   }
 
+  function buildEmergencyPhone(countryCode, rawNumber) {
+    const trimmed = String(rawNumber || "").trim();
+    if (!trimmed) return { phone: "", error: "" };
+
+    const compact = trimmed.replace(/[\s\-()]+/g, "");
+    if (compact.startsWith("+")) {
+      if (!/^\+[1-9]\d{6,14}$/.test(compact)) {
+        return { phone: "", error: "Enter a valid phone number (7–15 digits)." };
+      }
+      return { phone: compact, error: "" };
+    }
+
+    if (!/^\d+$/.test(compact)) {
+      return { phone: "", error: "Phone number must contain digits only." };
+    }
+    if (countryCode === "+91" && compact.length !== 10) {
+      return { phone: "", error: "Enter a valid 10-digit Indian phone number." };
+    }
+    if (compact.length < 7 || compact.length > 15) {
+      return { phone: "", error: "Phone number must be 7 to 15 digits." };
+    }
+    return { phone: `${countryCode}${compact}`, error: "" };
+  }
+
   // --- Formatting helpers ---
   function formatCountdown(etaAtSeconds) {
     const diff = etaAtSeconds - Math.floor(Date.now() / 1000);
@@ -329,18 +355,32 @@
     state.countdownTimer = setInterval(updateCountdowns, 1000);
   }
 
+  function setPollStatus(label, syncing = false) {
+    clearChildren(el.pollStatus);
+    if (syncing) {
+      const icon = document.createElement("span");
+      icon.className = "snow-loader";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = "❄";
+      el.pollStatus.appendChild(icon);
+    }
+    el.pollStatus.appendChild(document.createTextNode(label));
+  }
+
   async function refreshSquad() {
     if (!state.squadCode || state.isRefreshing) return;
     state.isRefreshing = true;
+    setPollStatus("Syncing…", true);
     try {
       const data = await apiRequest(`/squads/${encodeURIComponent(state.squadCode)}`);
       state.latestData = data;
-      el.pollStatus.textContent = state.previewMode
-        ? "Offline Preview • updated just now"
-        : "Live • updated just now";
+      setPollStatus(
+        state.previewMode ? "Offline Preview • updated just now" : "Live • updated just now",
+        false
+      );
       renderSquadDashboard(data);
     } catch (err) {
-      el.pollStatus.textContent = "Sync paused";
+      setPollStatus("Sync paused", false);
       showToast(err.message || "Could not refresh squad.");
     } finally {
       state.isRefreshing = false;
@@ -460,7 +500,7 @@
         meta.className = "trip-card-meta";
 
         const modeText = document.createElement("span");
-        modeText.textContent = `${trip.mode.toUpperCase()} • ${trip.plannedMinutes} min${trip.demo ? " (Demo)" : ""}`;
+        modeText.textContent = `${trip.mode.toUpperCase()} • ${trip.plannedMinutes} min`;
 
         const etaText = document.createElement("span");
         etaText.className = "trip-countdown";
@@ -535,7 +575,15 @@
     hideToast();
     const squadName = el.createSquadName.value.trim();
     const name = el.createMemberName.value.trim();
-    const emergencyContact = el.createEmergencyContact.value.trim();
+    const phoneCheck = buildEmergencyPhone(
+      el.createCountryCode.value,
+      el.createEmergencyContact.value
+    );
+    if (phoneCheck.error) {
+      showToast(phoneCheck.error);
+      return;
+    }
+    const emergencyContact = phoneCheck.phone;
     const emergencyConsent = el.createEmergencyConsent.checked;
 
     if (!squadName || !name) {
@@ -569,7 +617,15 @@
     hideToast();
     const code = el.joinSquadCode.value.trim().toUpperCase();
     const name = el.joinMemberName.value.trim();
-    const emergencyContact = el.joinEmergencyContact.value.trim();
+    const phoneCheck = buildEmergencyPhone(
+      el.joinCountryCode.value,
+      el.joinEmergencyContact.value
+    );
+    if (phoneCheck.error) {
+      showToast(phoneCheck.error);
+      return;
+    }
+    const emergencyContact = phoneCheck.phone;
     const emergencyConsent = el.joinEmergencyConsent.checked;
 
     if (!code || !name) {
@@ -725,8 +781,45 @@
     el.celebrationOverlay.classList.add("hidden");
   });
 
+  function initSnowfall() {
+    const layer = document.getElementById("snow-layer");
+    if (!layer) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+
+    const glyphs = ["❄", "❅", "❆"];
+    const count = window.innerWidth < 640 ? 16 : 28;
+    const fragment = document.createDocumentFragment();
+
+    for (let i = 0; i < count; i += 1) {
+      const flake = document.createElement("span");
+      flake.className = "snowflake";
+      flake.textContent = glyphs[i % glyphs.length];
+      const size = (16 + (i % 5) * 3.5).toFixed(1);
+      const left = ((i * 37) % 98).toFixed(1);
+      const duration = (12 + (i % 6) * 2.4).toFixed(1);
+      const delay = (-1 * ((i * 1.7) % 16)).toFixed(1);
+      const drift = ((i % 2 === 0 ? 1 : -1) * (14 + (i % 4) * 6)).toFixed(0);
+      const rot = `${(i % 2 === 0 ? 1 : -1) * (140 + (i % 3) * 60)}deg`;
+      const opacity = (0.28 + (i % 4) * 0.1).toFixed(2);
+
+      flake.style.fontSize = `${size}px`;
+      flake.style.left = `${left}%`;
+      flake.style.opacity = opacity;
+      flake.style.setProperty("--duration", `${duration}s`);
+      flake.style.setProperty("--delay", `${delay}s`);
+      flake.style.setProperty("--drift", `${drift}px`);
+      flake.style.setProperty("--rot", rot);
+      fragment.appendChild(flake);
+    }
+
+    layer.appendChild(fragment);
+  }
+
   // --- Boot ---
   function init() {
+    initSnowfall();
     if (!isApiConfigured()) {
       el.configBanner.classList.remove("hidden");
     }

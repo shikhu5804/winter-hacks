@@ -3,6 +3,7 @@
 import base64
 import json
 import logging
+import re
 import time
 
 from common import store
@@ -12,6 +13,7 @@ logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 ALLOWED_MODES = {"cab", "auto", "bike", "walk", "other"}
+PHONE_RE = re.compile(r"^\+[1-9]\d{6,14}$")
 
 
 def _json_response(status_code: int, payload: dict) -> dict:
@@ -53,9 +55,14 @@ def _clean_emergency_contact(value) -> tuple[str, str | None]:
         return "", None
     if not isinstance(value, str):
         return "", "emergencyContact must be a string"
-    cleaned = value.strip()
-    if len(cleaned) > 40:
-        return "", "emergencyContact must be at most 40 characters"
+    cleaned = re.sub(r"[\s\-()]+", "", value.strip())
+    if not cleaned:
+        return "", None
+    if not PHONE_RE.match(cleaned):
+        return (
+            "",
+            "emergencyContact must be a valid phone number with country code (e.g. +919876543210)",
+        )
     return cleaned, None
 
 

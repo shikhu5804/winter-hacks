@@ -4,15 +4,20 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Pahunch Gaye? — Safe Return Check-in</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b0d12'/%3E%3Cpath d='M32 14L14 29h6v19h24V29h6L32 14z' fill='%23ff5722'/%3E%3Ccircle cx='32' cy='36' r='4.5' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@500;600&family=Geist:wght@400;500;600;700;800&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=8" />
 </head>
 <body>
+  <div id="snow-layer" class="snow-layer" aria-hidden="true"></div>
   <div class="app-shell">
     <header class="top-bar">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">🏠</span>
         <div>
-          <h1>Pahunch Gaye?</h1>
+          <h1>Pahunch <span class="brand-serif">Gaye?</span></h1>
           <p class="subtitle">Check-in safety for your squad — no GPS, just trust.</p>
         </div>
       </div>
@@ -40,11 +45,25 @@
     <!-- HOME SCREEN -->
     <main id="home-screen" class="screen">
       <section class="hero-intro">
-        <h2 class="hero-headline">
-          <span>Your journey home,</span>
-          <span class="serif-accent">watched over.</span>
-        </h2>
-        <p class="hero-sub">Check in with your squad when you leave and when you arrive — no GPS tracking, just mutual peace of mind.</p>
+        <div class="hero-text">
+          <div class="hero-meta-row">
+            <p class="hero-eyebrow">WINTER NIGHTS &middot; SAFE RETURNS</p>
+            <svg class="hero-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="17.5" cy="5.5" r="1" fill="currentColor"/>
+            </svg>
+          </div>
+          <h2 class="hero-headline">
+            <span class="hero-display">Every friend,</span>
+            <span class="hero-serif-line">home safe <span class="serif-accent">tonight.</span></span>
+          </h2>
+          <p class="hero-sub">Start a check-in timer when you leave. If anyone goes silent past their ETA, your squad is alerted step by step.</p>
+        </div>
+        <div class="hero-photo-frame" aria-hidden="true">
+          <img src="hero-night.jpg" alt="" class="hero-photo" loading="eager" />
+          <div class="hero-photo-vignette"></div>
+          <span class="hero-photo-caption">Late nights &middot; Mutual check-ins</span>
+        </div>
       </section>
       <section class="card-grid">
         <article class="card">
@@ -60,12 +79,27 @@
               <input id="create-member-name" type="text" maxlength="30" required placeholder="e.g. Aman" />
             </label>
             <label class="field">
-              <span>Emergency contact email (optional)</span>
-              <input id="create-emergency-contact" type="text" maxlength="40" placeholder="e.g. parent@example.com" />
+              <span>Emergency contact phone number (optional)</span>
+              <div class="phone-group">
+                <div class="country-select-wrap">
+                  <select id="create-country-code" class="country-select" aria-label="Country code">
+                    <option value="+91" selected>🇮🇳 +91</option>
+                    <option value="+1">🇺🇸 +1</option>
+                    <option value="+44">🇬🇧 +44</option>
+                    <option value="+61">🇦🇺 +61</option>
+                    <option value="+65">🇸🇬 +65</option>
+                    <option value="+971">🇦🇪 +971</option>
+                  </select>
+                  <svg class="select-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                    <path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+                <input id="create-emergency-contact" class="phone-input" type="tel" inputmode="tel" maxlength="15" placeholder="Enter phone number" />
+              </div>
             </label>
             <label class="checkbox-row">
               <input id="create-emergency-consent" type="checkbox" />
-              <span>I consent to notifying my emergency contact if I don’t check in.</span>
+              <span>I consent to emergency contact phone notifications if I don’t check in.</span>
             </label>
             <button id="create-squad-submit" type="submit" class="btn btn-primary">Create Squad</button>
           </form>
@@ -84,12 +118,27 @@
               <input id="join-member-name" type="text" maxlength="30" required placeholder="e.g. Riya" />
             </label>
             <label class="field">
-              <span>Emergency contact email (optional)</span>
-              <input id="join-emergency-contact" type="text" maxlength="40" placeholder="e.g. sibling@example.com" />
+              <span>Emergency contact phone number (optional)</span>
+              <div class="phone-group">
+                <div class="country-select-wrap">
+                  <select id="join-country-code" class="country-select" aria-label="Country code">
+                    <option value="+91" selected>🇮🇳 +91</option>
+                    <option value="+1">🇺🇸 +1</option>
+                    <option value="+44">🇬🇧 +44</option>
+                    <option value="+61">🇦🇺 +61</option>
+                    <option value="+65">🇸🇬 +65</option>
+                    <option value="+971">🇦🇪 +971</option>
+                  </select>
+                  <svg class="select-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                    <path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+                <input id="join-emergency-contact" class="phone-input" type="tel" inputmode="tel" maxlength="15" placeholder="Enter phone number" />
+              </div>
             </label>
             <label class="checkbox-row">
               <input id="join-emergency-consent" type="checkbox" />
-              <span>I consent to notifying my emergency contact if I don’t check in.</span>
+              <span>I consent to emergency contact phone notifications if I don’t check in.</span>
             </label>
             <button id="join-squad-submit" type="submit" class="btn btn-secondary">Join Squad</button>
           </form>
@@ -102,12 +151,12 @@
       <section class="card squad-header-card">
         <div class="squad-title-row">
           <div>
-            <p class="eyebrow">Active Squad</p>
-            <h2 id="squad-name-heading">Squad</h2>
+            <p class="eyebrow"><span class="frost-icon" aria-hidden="true">❄</span> Active Squad</p>
+            <h2 id="squad-name-heading" class="squad-title">Squad</h2>
             <p class="muted">Signed in as <strong id="current-member-name"></strong></p>
           </div>
           <div class="code-box">
-            <span class="eyebrow">Squad Code</span>
+            <span class="eyebrow">Invite Code</span>
             <div class="code-actions">
               <code id="squad-code-display" class="squad-code">------</code>
               <button id="copy-code-btn" type="button" class="btn btn-secondary btn-sm">Copy</button>
@@ -116,87 +165,93 @@
         </div>
       </section>
 
-      <!-- MY ACTIVE TRIP -->
-      <section id="active-trip-section" class="card active-trip-card hidden">
-        <div id="overdue-prompt" class="overdue-prompt hidden">
-          <span class="overdue-title">Pahunch gaye?</span>
-          <span>Your ETA has passed — let your squad know you’re okay.</span>
-        </div>
-        <div class="active-trip-header">
-          <div>
-            <p class="eyebrow">Your Journey</p>
-            <h3 id="my-trip-summary">On the way</h3>
-          </div>
-          <div id="my-trip-countdown" class="countdown">--:--</div>
-        </div>
-        <div class="trip-action-buttons">
-          <button id="mark-safe-btn" type="button" class="btn btn-safe">I’m Safe ✅</button>
-          <button id="extend-trip-btn" type="button" class="btn btn-secondary">Running late (+10 min)</button>
-        </div>
-      </section>
-
-      <!-- START A JOURNEY / NOT TRAVELLING -->
-      <section id="start-trip-section" class="card">
-        <div class="section-header">
-          <div>
-            <h2>I’m leaving</h2>
-            <p class="muted">Pick how you’re travelling and your ETA. We’ll check in when you’re due.</p>
-          </div>
-          <button id="not-travelling-btn" type="button" class="btn btn-ghost btn-sm">Not travelling tonight</button>
-        </div>
-
-        <form id="start-trip-form" class="stack" novalidate>
-          <div>
-            <span class="field-label">Travel mode</span>
-            <div class="mode-grid" role="group" aria-label="Travel mode">
-              <button type="button" class="mode-btn selected" data-mode="cab">🚕 Cab</button>
-              <button type="button" class="mode-btn" data-mode="auto">🛺 Auto</button>
-              <button type="button" class="mode-btn" data-mode="bike">🏍️ Bike</button>
-              <button type="button" class="mode-btn" data-mode="walk">🚶 Walk</button>
-              <button type="button" class="mode-btn" data-mode="other">🚗 Other</button>
+      <div class="squad-grid">
+        <div class="squad-col">
+          <!-- MY ACTIVE TRIP -->
+          <section id="active-trip-section" class="card active-trip-card hidden">
+            <div id="overdue-prompt" class="overdue-prompt hidden">
+              <span class="overdue-title">Pahunch gaye?</span>
+              <span>Your ETA has passed — let your squad know you’re okay.</span>
             </div>
-          </div>
-
-          <div class="eta-row">
-            <label class="field eta-input-field">
-              <span>ETA (minutes)</span>
-              <input id="trip-eta-minutes" type="number" min="1" max="720" value="25" required />
-            </label>
-            <div class="quick-etas" aria-label="Quick ETA presets">
-              <button type="button" class="chip" data-eta="15">15m</button>
-              <button type="button" class="chip" data-eta="30">30m</button>
-              <button type="button" class="chip" data-eta="45">45m</button>
-              <button type="button" class="chip" data-eta="60">60m</button>
+            <div class="active-trip-header">
+              <div>
+                <p class="eyebrow">Your Journey</p>
+                <h3 id="my-trip-summary">On the way</h3>
+              </div>
+              <div id="my-trip-countdown" class="countdown">--:--</div>
             </div>
-          </div>
+            <div class="trip-action-buttons">
+              <button id="mark-safe-btn" type="button" class="btn btn-safe">I’m Safe ✅</button>
+              <button id="extend-trip-btn" type="button" class="btn btn-secondary">Running late (+10 min)</button>
+            </div>
+          </section>
 
-          <label class="checkbox-row">
-            <input id="trip-demo-mode" type="checkbox" />
-            <span>Demo mode (fast timers: 1m grace, 1m nudge, 2m squad alert)</span>
-          </label>
+          <!-- START A JOURNEY / NOT TRAVELLING -->
+          <section id="start-trip-section" class="card">
+            <div class="section-header">
+              <div>
+                <h2>I’m <span class="serif-accent">leaving</span></h2>
+                <p class="muted">Pick your ride and ETA. We’ll check in when you’re due.</p>
+              </div>
+              <button id="not-travelling-btn" type="button" class="btn btn-ghost btn-sm">Not travelling tonight</button>
+            </div>
 
-          <button id="start-trip-submit" type="submit" class="btn btn-primary">Start Check-in Timer</button>
-        </form>
-      </section>
+            <form id="start-trip-form" class="stack" novalidate>
+              <div>
+                <span class="field-label">Travel mode</span>
+                <div class="mode-grid" role="group" aria-label="Travel mode">
+                  <button type="button" class="mode-btn selected" data-mode="cab">🚕 Cab</button>
+                  <button type="button" class="mode-btn" data-mode="auto">🛺 Auto</button>
+                  <button type="button" class="mode-btn" data-mode="bike">🏍️ Bike</button>
+                  <button type="button" class="mode-btn" data-mode="walk">🚶 Walk</button>
+                  <button type="button" class="mode-btn" data-mode="other">🚗 Other</button>
+                </div>
+              </div>
 
-      <!-- SQUAD MEMBERS -->
-      <section class="card">
-        <div class="section-header">
-          <h2>Squad Members</h2>
-          <span id="squad-progress-text" class="muted">0 members</span>
+              <div class="eta-row">
+                <label class="field eta-input-field">
+                  <span>ETA (minutes)</span>
+                  <input id="trip-eta-minutes" type="number" min="1" max="720" value="25" required />
+                </label>
+                <div class="quick-etas" aria-label="Quick ETA presets">
+                  <button type="button" class="chip" data-eta="15">15m</button>
+                  <button type="button" class="chip" data-eta="30">30m</button>
+                  <button type="button" class="chip" data-eta="45">45m</button>
+                  <button type="button" class="chip" data-eta="60">60m</button>
+                </div>
+              </div>
+
+              <label class="checkbox-row">
+                <input id="trip-demo-mode" type="checkbox" />
+                <span>Fast check-in alerts (1m grace, 1m nudge, 2m squad alert)</span>
+              </label>
+
+              <button id="start-trip-submit" type="submit" class="btn btn-primary">Start Check-in Timer</button>
+            </form>
+          </section>
         </div>
-        <ul id="members-list" class="members-list"></ul>
-      </section>
 
-      <!-- JOURNEYS & ALERTS -->
-      <section class="card">
-        <div class="section-header">
-          <h2>Journeys &amp; Alerts</h2>
-          <span id="poll-status" class="muted">Syncing…</span>
+        <div class="squad-col">
+          <!-- SQUAD MEMBERS -->
+          <section class="card">
+            <div class="section-header">
+              <h2>Squad <span class="serif-accent">Members</span></h2>
+              <span id="squad-progress-text" class="muted">0 members</span>
+            </div>
+            <ul id="members-list" class="members-list"></ul>
+          </section>
+
+          <!-- JOURNEYS & ALERTS -->
+          <section class="card">
+            <div class="section-header">
+              <h2>Journeys &amp; <span class="serif-accent">Alerts</span></h2>
+              <span id="poll-status" class="muted poll-status"><span class="snow-loader" aria-hidden="true">❄</span> Syncing…</span>
+            </div>
+            <div id="trips-empty" class="empty-state">No journeys started yet. Tap “I’m leaving” when you head home.</div>
+            <div id="trips-list" class="trips-list"></div>
+          </section>
         </div>
-        <div id="trips-empty" class="empty-state">No journeys started yet. Tap “I’m leaving” when you head home.</div>
-        <div id="trips-list" class="trips-list"></div>
-      </section>
+      </div>
     </main>
   </div>
 
@@ -220,7 +275,7 @@
     </div>
   </div>
 
-  <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="config.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

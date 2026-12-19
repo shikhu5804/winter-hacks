@@ -14,6 +14,7 @@ SQUAD_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 SEVEN_DAYS_SECONDS = 7 * 24 * 60 * 60
 
 _dynamodb = None
+_dynamodb_client = None
 
 
 def _get_dynamodb():
@@ -29,7 +30,11 @@ class ActiveTripExistsError(Exception):
 
 
 def _get_dynamodb_client():
-    return _get_dynamodb().meta.client
+    global _dynamodb_client
+    if _dynamodb_client is None:
+        region = os.environ.get("APP_REGION") or os.environ.get("AWS_REGION", "ap-southeast-2")
+        _dynamodb_client = boto3.client("dynamodb", region_name=region)
+    return _dynamodb_client
 
 
 def _squads_table():
@@ -70,7 +75,6 @@ def create_squad(
         "emergencyContact": emergency_contact,
         "emergencyConsent": bool(emergency_consent and emergency_contact),
         "notTravelling": False,
-        "activeTripId": None,
     }
     table = _squads_table()
 
@@ -117,7 +121,6 @@ def join_squad(
         "emergencyContact": emergency_contact,
         "emergencyConsent": bool(emergency_consent and emergency_contact),
         "notTravelling": False,
-        "activeTripId": None,
     }
     try:
         _squads_table().update_item(
@@ -216,6 +219,7 @@ def create_trip(
     item = {
         "tripId": trip_id,
         "squadCode": squad_code,
+        "squadName": squad.get("squadName", ""),
         "memberId": member_id,
         "memberName": member["name"],
         "mode": mode,
@@ -261,14 +265,12 @@ def create_trip(
                         ),
                         "ConditionExpression": (
                             f"members[{idx}].memberId = :mid AND "
-                            f"(attribute_not_exists(members[{idx}].activeTripId) "
-                            f"OR members[{idx}].activeTripId = :null)"
+                            f"attribute_not_exists(members[{idx}].activeTripId)"
                         ),
                         "ExpressionAttributeValues": {
                             ":tid": {"S": trip_id},
                             ":false": {"BOOL": False},
                             ":mid": {"S": member_id},
-                            ":null": {"NULL": True},
                         },
                     }
                 },
@@ -276,7 +278,9 @@ def create_trip(
         )
     except ClientError as exc:
         if exc.response["Error"]["Code"] == "TransactionCanceledException":
-            raise ActiveTripExistsError("Member already has an active trip") from exc
+            reasons = exc.response.get("CancellationReasons") or []
+            if any(r.get("Code") == "ConditionalCheckFailed" for r in reasons) or not reasons:
+                raise ActiveTripExistsError("Member already has an active trip") from exc
         raise
 
     return {"tripId": trip_id}
@@ -303,12 +307,11 @@ def _clear_member_active_trip(squad_code: str, member_id: str, trip_id: str) -> 
     try:
         _squads_table().update_item(
             Key={"squadCode": squad_code},
-            UpdateExpression=f"SET members[{idx}].activeTripId = :null",
+            UpdateExpression=f"REMOVE members[{idx}].activeTripId",
             ConditionExpression=(
                 f"members[{idx}].memberId = :mid AND members[{idx}].activeTripId = :tid"
             ),
             ExpressionAttributeValues={
-                ":null": None,
                 ":mid": member_id,
                 ":tid": trip_id,
             },
@@ -439,20 +442,37 @@ def claim_notification_lease(trip_id: str, level: int, now: int, lease_seconds: 
         raise
 
 
-def mark_notification_delivered(trip_id: str, level: int, now: int) -> bool:
-    """Mark a PENDING outbox notification as DELIVERED after SNS confirms success."""
+def mark_notification_delivered(
+    trip_id: str,
+    level: int,
+    now: int,
+    delivery_channel: str = "SNS_TOPIC",
+    simulated: bool = False,
+) -> bool:
+    """Mark a PENDING outbox notification as DELIVERED after delivery succeeds."""
     field = f"snsOutbox{level}"
+    update_expr = (
+        f"SET {field}.#st = :delivered, {field}.deliveredAt = :now, "
+        f"{field}.deliveryChannel = :channel, {field}.simulated = :sim"
+    )
+    expr_values = {
+        ":delivered": "DELIVERED",
+        ":pending": "PENDING",
+        ":now": now,
+        ":channel": delivery_channel,
+        ":sim": bool(simulated),
+    }
+    if level == 3:
+        update_expr += ", emergencyNotificationStatus = :em_status"
+        expr_values[":em_status"] = "SIMULATED_DELIVERED" if simulated else "DELIVERED"
+
     try:
         _trips_table().update_item(
             Key={"tripId": trip_id},
-            UpdateExpression=f"SET {field}.#st = :delivered, {field}.deliveredAt = :now",
+            UpdateExpression=update_expr,
             ConditionExpression=f"attribute_exists(tripId) AND {field}.#st = :pending",
             ExpressionAttributeNames={"#st": "status"},
-            ExpressionAttributeValues={
-                ":delivered": "DELIVERED",
-                ":pending": "PENDING",
-                ":now": now,
-            },
+            ExpressionAttributeValues=expr_values,
         )
         return True
     except ClientError as exc:

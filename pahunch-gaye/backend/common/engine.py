@@ -142,6 +142,7 @@ def sanitize_trip(trip: dict) -> dict:
         "memberId",
         "emergencyContact",
         "emergencyConsent",
+        "emergencyNotificationStatus",
         "snsOutbox1",
         "snsOutbox2",
         "snsOutbox3",
