@@ -86,3 +86,4 @@ Open `http://localhost:8765` in a browser. (If `config.js` is not yet configured
 3. **Start a Demo Journey (30s):** In Window 1, Aman taps **Cab**, sets **ETA = 1 min**, checks **Demo mode (fast timers)**, and starts the timer.
 4. **Automatic Escalation (60s):** Wait as the 1-minute EventBridge tick triggers Level 1 (`NUDGE`), Level 2 (`SQUAD_ALERT`), and Level 3 (`EMERGENCY`) in order, showing plain-language explanations in Window 2 and the top attention banner.
 5. **Safe Arrival & Celebration (35s):** Riya marks **Not travelling tonight** (or completes her trip), and Aman taps **I’m Safe ✅**. Both windows immediately display **"Everyone got home safe. Happy New Year 🎉"**.
+
