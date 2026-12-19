@@ -416,11 +416,18 @@
     el.squadNameHeading.textContent = squad.squadName;
     el.squadCodeDisplay.textContent = squad.squadCode;
 
-    // Alert banner for any trip at level >= 2
-    const escalated = trips.filter((t) => t.status === "ON_THE_WAY" && Number(t.alertLevel) >= 2);
-    if (escalated.length > 0) {
-      const names = escalated.map((t) => t.memberName).join(", ");
+    // Alert banner for any trip at level >= 1 (amber for level 1, red for level >= 2)
+    const escalatedHigh = trips.filter((t) => t.status === "ON_THE_WAY" && Number(t.alertLevel) >= 2);
+    const escalatedNudge = trips.filter((t) => t.status === "ON_THE_WAY" && Number(t.alertLevel) === 1);
+    if (escalatedHigh.length > 0) {
+      const names = escalatedHigh.map((t) => t.memberName).join(", ");
+      el.alertBanner.className = "banner banner-danger";
       el.alertBannerText.textContent = `${names} has not checked in past ETA. Please reach out.`;
+      el.alertBanner.classList.remove("hidden");
+    } else if (escalatedNudge.length > 0) {
+      const names = escalatedNudge.map((t) => t.memberName).join(", ");
+      el.alertBanner.className = "banner banner-warn";
+      el.alertBannerText.textContent = `Check-in nudge sent — ${names} is past ETA and hasn’t confirmed arrival yet.`;
       el.alertBanner.classList.remove("hidden");
     } else {
       el.alertBanner.classList.add("hidden");
