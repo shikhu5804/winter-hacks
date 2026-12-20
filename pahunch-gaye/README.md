@@ -6,6 +6,15 @@ No GPS tracking and no maps — built purely on check-ins.
 
 ---
 
+## Live Deployment
+
+- **Frontend (AWS Amplify Hosting):** https://pahunch-gaye-s26a2g.amplify.app/
+- **Backend API (Amazon API Gateway, `ap-southeast-2`):** https://n6966h532a.execute-api.ap-southeast-2.amazonaws.com
+
+![Pahunch Gaye? Live Preview](preview.jpg)
+
+---
+
 ## Architecture
 
 ```mermaid
@@ -30,6 +39,7 @@ flowchart LR
 
 | AWS Service | Resource / Purpose in Pahunch Gaye? |
 |---|---|
+| **AWS Amplify Hosting** | Hosts the static frontend (`frontend/`) at https://pahunch-gaye-s26a2g.amplify.app/. |
 | **Amazon API Gateway (HTTP API)** | `PahunchGayeApi` — Serves JSON REST endpoints (`/health`, `/squads`, `/trips`, etc.) with CORS and route throttling (`20` burst / `10` RPS). |
 | **AWS Lambda (Python 3.12, arm64)** | `ApiFunction` (API router) and `TickFunction` (1-minute scheduled escalation worker). |
 | **Amazon DynamoDB (On-Demand)** | `SquadsTable` (squads, members, emergency phone & consent) and `TripsTable` (journeys, `bySquad` GSI, 7-day TTL, atomic escalation & outbox locks). |
@@ -100,7 +110,7 @@ Open `http://localhost:8765` in a browser. (If `config.js` is not yet configured
 
 1. **The Problem (20s):** On New Year’s Eve, friends want to know everyone got home safe without sharing live GPS locations all night.
 2. **Create & Join Squad (35s):** Open two browser windows. Create `"NYE Crew"` as Aman in Window 1, copy the 6-character squad code, and join as Riya in Window 2.
-3. **Start a Demo Journey (30s):** In Window 1, Aman taps **Cab**, sets **ETA = 1 min**, checks **Demo mode (fast timers)**, and starts the timer.
+3. **Start a Fast-Timer Journey (30s):** In Window 1, Aman taps **Cab**, sets **ETA = 1 min**, checks **Fast check-in alerts (1m grace, 1m nudge, 2m squad alert)**, and starts the timer.
 4. **Automatic Escalation (60s):** Wait as the 1-minute EventBridge tick triggers Level 1 (`NUDGE`), Level 2 (`SQUAD_ALERT`), and Level 3 (`EMERGENCY`) in order, showing plain-language explanations in Window 2 and the top attention banner.
 5. **Safe Arrival & Celebration (35s):** Riya marks **Not travelling tonight** (or completes her trip), and Aman taps **I’m Safe ✅**. Both windows immediately display **"Everyone got home safe. Happy New Year 🎉"**.
 
